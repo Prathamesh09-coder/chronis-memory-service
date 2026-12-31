@@ -147,3 +147,28 @@ def test_one_receipt_per_erasure(client, paired, account, capture):
         assert [e.counts["events"] for e in rows] == [1, 1, 0]
         assert rows[-1].counts["removed_sources"] == 2
         assert audit.verify(db)
+
+
+def test_erase_retries_after_audit_io_failure(client, account, monkeypatch, tmp_path):
+    _, h, _ = account()
+    real_path = tmp_path / "receipts"
+    blocker = tmp_path / "not-a-dir"
+    blocker.write_text("file")
+    monkeypatch.setenv("AUDIT_FILE", str(blocker / "receipts"))
+    assert client.delete("/api/account", headers=h).status_code == 503
+    # While fenced, guarded routes stay refused, but erasure itself remains retryable.
+    assert client.get("/api/devices", headers=h).status_code == 409
+    monkeypatch.setenv("AUDIT_FILE", str(real_path))
+    assert client.delete("/api/account", headers=h).status_code == 200
+    assert real_path.exists()
+
+
+def test_export_empty_account_clean(client, account):
+    _, h, _ = account()
+    job = client.post("/api/exports", headers=h)
+    assert job.status_code == 202
+    doc = client.get("/api/exports/" + job.json()["id"] + "/download", headers=h)
+    assert doc.status_code == 200
+    body = doc.json()
+    assert body["devices"] == [] and body["events"] == [] and body["memories"] == []
+    assert "password" not in doc.text and "digest" not in doc.text

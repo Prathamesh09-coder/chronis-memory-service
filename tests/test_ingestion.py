@@ -140,3 +140,150 @@ def test_replay_cannot_restore_erased_source(client, paired, capture):
     assert not client.post(
         "/api/recall", headers=h, json={"question": "What did I decide?"}
     ).json()["citations"]
+
+
+def test_mixed_batch_off_interval_rolls_back(client, account, capture):
+    _, h, _ = account()
+    d = client.post("/api/devices", headers=h, json={"name": "Mixed"}).json()
+    path = "/api/devices/" + d["id"]
+    h["X-Device-Secret"] = d["secret"]
+    client.post(
+        path + "/switch", headers=h, json={"is_on": True, "report_id": str(uuid4())}
+    ).raise_for_status()
+    eligible = capture("eligible", "I will read.", days=0, seq=1)
+    client.post(
+        path + "/switch", headers=h, json={"is_on": False, "report_id": str(uuid4())}
+    ).raise_for_status()
+    forbidden = capture("forbidden", "I will skip.", days=0, seq=2)
+    client.post(
+        path + "/switch", headers=h, json={"is_on": True, "report_id": str(uuid4())}
+    ).raise_for_status()
+    res = client.post(path + "/events", headers=h, json={"events": [eligible, forbidden]})
+    assert res.status_code == 409
+    assert client.get("/api/events", headers=h).json() == []
+
+
+def test_equal_timestamps_ordered_deterministically(client, paired, capture):
+    p1, h1 = paired()
+    p2, h2 = paired(h1)
+    item = capture(days=2)
+    ts = item["captured_at"]
+    client.post(
+        p1 + "/events",
+        headers=h1,
+        json={"events": [{"event_id": "b", "text": "seq2", "captured_at": ts, "sequence": 2}]},
+    ).raise_for_status()
+    client.post(
+        p2 + "/events",
+        headers=h2,
+        json={"events": [{"event_id": "a", "text": "seq1", "captured_at": ts, "sequence": 1}]},
+    ).raise_for_status()
+    client.post(
+        p1 + "/events",
+        headers=h1,
+        json={"events": [{"event_id": "c", "text": "seq1", "captured_at": ts, "sequence": 1}]},
+    ).raise_for_status()
+    got = [
+        (e["sequence"], e["device_id"], e["event_id"])
+        for e in client.get("/api/events", headers=h1).json()
+    ]
+    assert got == sorted(got) and len(got) == 3
+
+
+def test_same_batch_conflict_and_oversized_rollback(client, paired, capture):
+    path, h = paired()
+    base = capture("dup", "I will buy milk.")
+    conflict = client.post(
+        path + "/events",
+        headers=h,
+        json={"events": [base, dict(base, text="I will buy eggs.")]},
+    )
+    assert conflict.status_code == 409
+    assert client.get("/api/events", headers=h).json() == []
+    oversized = client.post(
+        path + "/events",
+        headers=h,
+        json={"events": [capture("good", "valid"), capture("big", "a" * 4097, seq=2)]},
+    )
+    assert oversized.status_code == 413
+    assert client.get("/api/events", headers=h).json() == []
+
+
+def test_offset_conflict_and_switch_report_conflict(client, paired, capture):
+    path, h = paired()
+    first = dict(capture("tz", "I will test tz."), captured_at="2026-12-30T18:30:00Z")
+    same_instant_other_offset = dict(first, captured_at="2026-12-31T00:00:00+05:30")
+    assert client.post(path + "/events", headers=h, json={"events": [first]}).status_code == 200
+    assert (
+        client.post(
+            path + "/events", headers=h, json={"events": [same_instant_other_offset]}
+        ).status_code
+        == 409
+    )
+    report_id = str(uuid4())
+    assert (
+        client.post(
+            path + "/switch", headers=h, json={"report_id": report_id, "is_on": False}
+        ).status_code
+        == 200
+    )
+    assert (
+        client.post(
+            path + "/switch", headers=h, json={"report_id": report_id, "is_on": True}
+        ).status_code
+        == 409
+    )
+
+
+def test_request_body_size_limit(client, paired):
+    import asyncio
+    import json
+
+    from app.main import MAX_REQUEST_BODY_BYTES, MaxBodySizeMiddleware
+
+    path, h = paired()
+    oversized = b'{"events":[{"event_id":"big","text":"' + (b"x" * (MAX_REQUEST_BODY_BYTES + 1)) + b'"}]}'
+    res = client.post(
+        path + "/events",
+        headers=h | {"Content-Type": "application/json"},
+        content=oversized,
+    )
+    assert res.status_code == 413
+    assert res.headers["cache-control"] == "no-store"
+    assert res.headers["x-content-type-options"] == "nosniff"
+    assert res.headers["referrer-policy"] == "no-referrer"
+
+    # Also verify streaming enforcement when Content-Length is omitted.
+    async def run_streaming(headers, chunks):
+        sent = []
+        called = False
+
+        async def downstream(scope, receive, send):
+            nonlocal called
+            called = True
+
+        idx = 0
+
+        async def receive():
+            nonlocal idx
+            chunk = chunks[idx]
+            idx += 1
+            return {"type": "http.request", "body": chunk, "more_body": idx < len(chunks)}
+
+        async def send(msg):
+            sent.append(msg)
+
+        mw = MaxBodySizeMiddleware(downstream, max_bytes=16)
+        await mw({"type": "http", "headers": headers}, receive, send)
+        return called, sent
+
+    called, sent = asyncio.run(run_streaming([], [b"a" * 10, b"b" * 10]))
+    assert not called
+    assert sent[0]["status"] == 413
+    assert json.loads(sent[1]["body"])["detail"]
+
+    called_dup, sent_dup = asyncio.run(
+        run_streaming([(b"content-length", b"10"), (b"content-length", b"10")], [b""])
+    )
+    assert not called_dup
+    assert sent_dup[0]["status"] == 400

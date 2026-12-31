@@ -88,3 +88,33 @@ def test_shared_word_response_comparison(client, paired, capture):
     after, changed = samples()
     assert before == after and before[0]["citations"]
     print(f"Local recall medians in ms. Before {baseline:.2f}, after {changed:.2f}.")
+
+
+@pytest.mark.review
+def test_db_error_details_suppressed_in_pg_and_http(client, account):
+    from uuid import uuid4
+
+    from sqlalchemy import text
+    from sqlalchemy.exc import IntegrityError
+
+    from app.database import SessionLocal
+    from app.main import database_error
+
+    with SessionLocal() as db:
+        assert db.scalar(text("SHOW log_error_verbosity")) == "terse"
+        marker = "PRIVATE-DB-LOG-MARKER-" + uuid4().hex
+        with pytest.raises(IntegrityError):
+            with db.begin_nested():
+                db.execute(
+                    text(
+                        "INSERT INTO events(id, device_id, event_id, captured_at, offset_minutes, "
+                        "text, sequence) VALUES (:id, gen_random_uuid(), 'x', now(), 0, :t, 1)"
+                    ),
+                    {"id": str(uuid4()), "t": marker + ("a" * 4200)},
+                )
+
+    import asyncio
+
+    resp = asyncio.run(database_error(None, RuntimeError(marker)))
+    assert resp.status_code == 503
+    assert marker not in resp.body.decode("utf-8")
