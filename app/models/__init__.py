@@ -1,7 +1,17 @@
 from datetime import datetime
 from uuid import UUID, uuid4
 
-from sqlalchemy import BigInteger, CheckConstraint, DateTime, ForeignKey, Index, LargeBinary, String, UniqueConstraint, func
+from sqlalchemy import (
+    BigInteger,
+    CheckConstraint,
+    DateTime,
+    ForeignKey,
+    Index,
+    LargeBinary,
+    String,
+    UniqueConstraint,
+    func,
+)
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
@@ -37,7 +47,9 @@ class Device(Base):
 
 class Report(Base):
     __tablename__ = "switch_reports"
-    device_id: Mapped[UUID] = mapped_column(ForeignKey("devices.id", ondelete="CASCADE"), primary_key=True)
+    device_id: Mapped[UUID] = mapped_column(
+        ForeignKey("devices.id", ondelete="CASCADE"), primary_key=True
+    )
     report_id: Mapped[UUID] = mapped_column(primary_key=True)
     is_on: Mapped[bool]
     reported_at: Mapped[datetime] = mapped_column(server_default=func.clock_timestamp())
@@ -65,7 +77,9 @@ class Evidence(Base):
     # A memory is a group of evidence rows. No separate, empty memory can exist.
     __tablename__ = "evidence"
     memory_id: Mapped[UUID] = mapped_column(primary_key=True)
-    event_pk: Mapped[UUID] = mapped_column(ForeignKey("events.id", ondelete="CASCADE"), primary_key=True, index=True)
+    event_pk: Mapped[UUID] = mapped_column(
+        ForeignKey("events.id", ondelete="CASCADE"), primary_key=True, index=True
+    )
     kind: Mapped[str] = mapped_column(String(12))
     sentence: Mapped[str]
 
@@ -89,5 +103,7 @@ class Audit(Base):
 
 class Removed(Base):
     __tablename__ = "removed_sources"
-    device_id: Mapped[UUID] = mapped_column(ForeignKey("devices.id", ondelete="CASCADE"), primary_key=True)
+    device_id: Mapped[UUID] = mapped_column(
+        ForeignKey("devices.id", ondelete="CASCADE"), primary_key=True
+    )
     fingerprint: Mapped[bytes] = mapped_column(primary_key=True)

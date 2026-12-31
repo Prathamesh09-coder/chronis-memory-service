@@ -18,8 +18,9 @@ _dummy = passwords.hash(secrets.token_urlsafe(32))
 
 @router.post("/signup", status_code=201)
 def signup(body: Account, db: Session = Depends(get_db)):
-    stmt = insert(User).values(email=body.email,
-        password_hash=passwords.hash(body.password.get_secret_value()))
+    stmt = insert(User).values(
+        email=body.email, password_hash=passwords.hash(body.password.get_secret_value())
+    )
     user = db.scalar(stmt.on_conflict_do_nothing(index_elements=["email"]).returning(User))
     if not user:
         raise HTTPException(409, "Could not create this account.")

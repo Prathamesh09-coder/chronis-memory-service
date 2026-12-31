@@ -1,28 +1,29 @@
 import os
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
-from sqlalchemy import create_engine
-from sqlalchemy.engine import make_url
 from alembic import command
 from alembic.config import Config
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine, update
+from sqlalchemy.engine import make_url
 
 # Isolate every run using a fresh schema. No drop or truncate on application tables.
-from app.database import connection_url
-url = make_url(connection_url())
+from app import database
+from app.main import app
+from app.models import Device, Report
+
+url = make_url(database.connection_url())
 schema = "test_" + uuid4().hex
 isolated = url.update_query_dict({"options": "-csearch_path=" + schema})
 os.environ["DATABASE_URL"] = isolated.render_as_string(hide_password=False)
 
-from app import database
 database.engine.dispose()
 database.engine = create_engine(isolated, hide_parameters=True)
 database.SessionLocal.configure(bind=database.engine)
-
-from app.main import app
-from fastapi.testclient import TestClient
 
 
 @pytest.fixture(scope="session", autouse=True)
@@ -55,12 +56,8 @@ def account(client):
         assert response.status_code == 201, response.text
         data = response.json()
         return info, {"Authorization": "Bearer " + data["token"]}, data["user_id"]
-    return register
 
-from datetime import datetime, timedelta, timezone
-from uuid import UUID
-from sqlalchemy import update
-from app.models import Device, Report
+    return register
 
 
 @pytest.fixture
@@ -68,23 +65,32 @@ def paired(client, account):
     def make(headers=None, *, days=90):
         if headers is None:
             _, headers, _ = account()
-        device = client.post("/api/devices", headers=headers, json={"name":"Locket"}).json()
+        device = client.post("/api/devices", headers=headers, json={"name": "Locket"}).json()
         path = "/api/devices/" + device["id"]
-        headers = headers | {"X-Device-Secret":device["secret"]}
+        headers = headers | {"X-Device-Secret": device["secret"]}
         # Backdate registration and the initial off report only in this isolated fixture.
         start = datetime.now(timezone.utc) - timedelta(days=days)
         ident = UUID(device["id"])
         with database.SessionLocal.begin() as db:
             db.execute(update(Device).where(Device.id == ident).values(registered_at=start))
             db.execute(update(Report).where(Report.device_id == ident).values(reported_at=start))
-            db.add(Report(device_id=ident, report_id=uuid4(), reported_at=start+timedelta(seconds=1), is_on=True))
+            db.add(
+                Report(
+                    device_id=ident,
+                    report_id=uuid4(),
+                    reported_at=start + timedelta(seconds=1),
+                    is_on=True,
+                )
+            )
         return path, headers
+
     return make
 
 
 @pytest.fixture
 def capture():
     def make(event_id="sample", text="I will visit Pune.", days=1, seq=1):
-        when = datetime.now(timezone.utc)-timedelta(days=days)
+        when = datetime.now(timezone.utc) - timedelta(days=days)
         return dict(event_id=event_id, text=text, captured_at=when.isoformat(), sequence=seq)
+
     return make

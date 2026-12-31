@@ -1,4 +1,5 @@
 """Protect the audit from normal mutation and truncation."""
+
 from alembic import op
 
 revision = "9c31a7871fa2"

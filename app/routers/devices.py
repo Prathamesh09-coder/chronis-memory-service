@@ -1,5 +1,5 @@
-import secrets
 import hmac
+import secrets
 from datetime import timedelta
 from uuid import UUID, uuid4
 
@@ -9,7 +9,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from app.database import get_db
-from app.models import Device, Event, Report, Removed
+from app.models import Device, Event, Removed, Report
 from app.schemas import Batch, Question, Registration, Switch
 from app.services import audit
 from app.services.access import available, digest, finish, guarded, paired
@@ -19,28 +19,45 @@ router = APIRouter()
 
 
 def reports(db, device):
-    return db.scalars(select(Report).where(Report.device_id == device.id)
-                      .order_by(Report.reported_at.desc())).all()
+    return db.scalars(
+        select(Report).where(Report.device_id == device.id).order_by(Report.reported_at.desc())
+    ).all()
 
 
 def device_data(db, device):
     history = reports(db, device)
-    return {"id": device.id, "name": device.name, "registered_at": device.registered_at,
-            "is_on": bool(history and history[0].is_on),
-            "history": [{"is_on": r.is_on, "reported_at": r.reported_at, "report_id": r.report_id}
-                        for r in history]}
+    return {
+        "id": device.id,
+        "name": device.name,
+        "registered_at": device.registered_at,
+        "is_on": bool(history and history[0].is_on),
+        "history": [
+            {"is_on": r.is_on, "reported_at": r.reported_at, "report_id": r.report_id}
+            for r in history
+        ],
+    }
 
 
 def event_data(event):
-    return {"id": event.id, "device_id": event.device_id, "event_id": event.event_id,
-            "text": event.text, "captured_at": local_time(event), "received_at": event.received_at,
-            "sequence": event.sequence}
+    return {
+        "id": event.id,
+        "device_id": event.device_id,
+        "event_id": event.event_id,
+        "text": event.text,
+        "captured_at": local_time(event),
+        "received_at": event.received_at,
+        "sequence": event.sequence,
+    }
 
 
 @router.get("/devices")
 def list_devices(uid: UUID = Depends(guarded), db: Session = Depends(get_db)):
-    return [device_data(db, d) for d in db.scalars(select(Device).where(Device.user_id == uid)
-                                               .order_by(Device.registered_at))]
+    return [
+        device_data(db, d)
+        for d in db.scalars(
+            select(Device).where(Device.user_id == uid).order_by(Device.registered_at)
+        )
+    ]
 
 
 @router.post("/devices", status_code=201)
@@ -49,7 +66,11 @@ def register(body: Registration, uid: UUID = Depends(guarded), db: Session = Dep
     device = Device(user_id=uid, name=body.name.strip(), secret_digest=digest(secret))
     db.add(device)
     db.flush()
-    db.add(Report(device_id=device.id, report_id=uuid4(), is_on=False, reported_at=device.registered_at))
+    db.add(
+        Report(
+            device_id=device.id, report_id=uuid4(), is_on=False, reported_at=device.registered_at
+        )
+    )
     db.flush()
     result = device_data(db, device) | {"secret": secret}
     finish(db, uid)
@@ -85,17 +106,27 @@ def store_batch(db, device, batch):
             raise HTTPException(413, "Transcript exceeds the 4096 UTF-8 byte limit.")
         state = next((r for r in history if r.reported_at <= item.captured_at), None)
         if not state or not state.is_on or item.captured_at > now:
-            raise HTTPException(409, "Capture must fall within an enabled interval and cannot be in the future.")
+            raise HTTPException(
+                409, "Capture must fall within an enabled interval and cannot be in the future."
+            )
         offset = int(item.captured_at.utcoffset() / timedelta(minutes=1))
         stmt = insert(Event).values(device_id=device.id, **item.model_dump(), offset_minutes=offset)
         stmt = stmt.on_conflict_do_nothing(constraint="uq_device_event").returning(Event.id)
         if db.scalar(stmt):
             inserted += 1
         else:
-            old = db.scalar(select(Event).where(Event.device_id == device.id, Event.event_id == item.event_id))
+            old = db.scalar(
+                select(Event).where(Event.device_id == device.id, Event.event_id == item.event_id)
+            )
             if (old.text, old.captured_at, old.offset_minutes, old.sequence) != (
-                item.text, item.captured_at, offset, item.sequence):
-                raise HTTPException(409, "Event ID already exists with different data. Batch cancelled.")
+                item.text,
+                item.captured_at,
+                offset,
+                item.sequence,
+            ):
+                raise HTTPException(
+                    409, "Event ID already exists with different data. Batch cancelled."
+                )
     if inserted:
         rebuild(db, device.user_id)
     return {"inserted": inserted, "duplicates": len(batch.events) - inserted}
@@ -125,10 +156,10 @@ def remove_event(event_pk: UUID, uid: UUID = Depends(guarded), db: Session = Dep
         raise HTTPException(404, "Event unavailable.")
     device = db.get(Device, event.device_id)
     db.add(Removed(device_id=device.id, fingerprint=fingerprint(device, event.event_id)))
-    old_memories={m["memory_id"] for m in memories(db,uid)}
+    old_memories = {m["memory_id"] for m in memories(db, uid)}
     db.delete(event)
     rebuild(db, uid)
-    remaining={m["memory_id"] for m in memories(db,uid)}
-    available(db,uid,final=True)
-    audit.record(db,uid,{"events":1,"memories":len(old_memories-remaining)})
+    remaining = {m["memory_id"] for m in memories(db, uid)}
+    available(db, uid, final=True)
+    audit.record(db, uid, {"events": 1, "memories": len(old_memories - remaining)})
     db.commit()

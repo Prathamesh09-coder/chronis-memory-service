@@ -20,6 +20,7 @@ def local_time(event):
 
 def resolve(sentence, event):
     day = local_time(event).date()
+
     def replace(match):
         key = match[0].casefold()
         if key.startswith("last "):
@@ -31,12 +32,17 @@ def resolve(sentence, event):
             return (day + timedelta(days=delta)).isoformat()
         except OverflowError:
             return match[0]
+
     return RELATIVE.sub(replace, sentence)
 
 
 def events_for(uid):
-    return (select(Event).join(Device).where(Device.user_id == uid)
-            .order_by(Event.captured_at, Event.sequence, Event.device_id, Event.event_id))
+    return (
+        select(Event)
+        .join(Device)
+        .where(Device.user_id == uid)
+        .order_by(Event.captured_at, Event.sequence, Event.device_id, Event.event_id)
+    )
 
 
 def normalized(text):
@@ -56,8 +62,10 @@ def qualifying_days(days):
 def rebuild(db: Session, uid: UUID):
     db.flush()
     owned = events_for(uid).with_only_columns(Event.id).order_by(None)
-    db.execute(delete(Evidence).where(Evidence.event_pk.in_(owned)),
-               execution_options={"synchronize_session": False})
+    db.execute(
+        delete(Evidence).where(Evidence.event_pk.in_(owned)),
+        execution_options={"synchronize_session": False},
+    )
     phrases = defaultdict(dict)
     for event in db.scalars(events_for(uid)):
         for raw in re.split(r"(?<=[.!?])\s+|[\r\n]+", event.text):
@@ -70,31 +78,63 @@ def rebuild(db: Session, uid: UUID):
         days = qualifying_days(day for _, day in occurrences.values())
         for pk, (sentence, day) in occurrences.items():
             if explicit:
-                db.add(Evidence(memory_id=uuid5(uid, f"explicit:{pk}:{key}"),
-                    event_pk=pk, kind="explicit", sentence=sentence))
+                db.add(
+                    Evidence(
+                        memory_id=uuid5(uid, f"explicit:{pk}:{key}"),
+                        event_pk=pk,
+                        kind="explicit",
+                        sentence=sentence,
+                    )
+                )
             if day in days:
-                db.add(Evidence(memory_id=uuid5(uid, "repeat:" + key),
-                    event_pk=pk, kind="repeat", sentence=sentence))
+                db.add(
+                    Evidence(
+                        memory_id=uuid5(uid, "repeat:" + key),
+                        event_pk=pk,
+                        kind="repeat",
+                        sentence=sentence,
+                    )
+                )
     db.flush()
 
 
 def memories(db, uid):
-    rows = db.execute(select(Evidence, Event).join(Event, Evidence.event_pk == Event.id)
-                      .join(Device, Event.device_id == Device.id).where(Device.user_id == uid)
-                      .order_by(Event.captured_at.desc(), Event.id, Evidence.memory_id))
+    rows = db.execute(
+        select(Evidence, Event)
+        .join(Event, Evidence.event_pk == Event.id)
+        .join(Device, Event.device_id == Device.id)
+        .where(Device.user_id == uid)
+        .order_by(Event.captured_at.desc(), Event.id, Evidence.memory_id)
+    )
     result = {}
     for link, event in rows:
-        item = result.setdefault(link.memory_id, {"memory_id": link.memory_id, "kind": link.kind,
-            "statement": resolve(link.sentence, event), "sources": []})
-        item["sources"].append({"id": event.id, "event_id": event.event_id,
-            "device_id": event.device_id, "captured_at": local_time(event), "quote": link.sentence,
-            "resolved": resolve(link.sentence, event)})
+        item = result.setdefault(
+            link.memory_id,
+            {
+                "memory_id": link.memory_id,
+                "kind": link.kind,
+                "statement": resolve(link.sentence, event),
+                "sources": [],
+            },
+        )
+        item["sources"].append(
+            {
+                "id": event.id,
+                "event_id": event.event_id,
+                "device_id": event.device_id,
+                "captured_at": local_time(event),
+                "quote": link.sentence,
+                "resolved": resolve(link.sentence, event),
+            }
+        )
     return list(result.values())
 
 
-STOP = set("a an the to of for what where which when why who how did do does have has i my me "
-           "about tell say said please was is are on in at that with any and ever you can remember "
-           "memory memories recall decided decide will plan plans planned repeated repeat often".split())
+STOP = set(
+    "a an the to of for what where which when why who how did do does have has i my me "
+    "about tell say said please was is are on in at that with any and ever you can remember "
+    "memory memories recall decided decide will plan plans planned repeated repeat often".split()
+)
 
 
 def recall(db, uid, question):
@@ -110,7 +150,11 @@ def recall(db, uid, question):
         if wants_repeat and item["kind"] != "repeat":
             continue
         # An explicit statement can also qualify by repetition. Cite it only once.
-        if not wants_repeat and item["kind"]=="repeat" and phrase.startswith(("i decided ", "i will ")):
+        if (
+            not wants_repeat
+            and item["kind"] == "repeat"
+            and phrase.startswith(("i decided ", "i will "))
+        ):
             continue
         if decision and not phrase.startswith("i decided "):
             continue
@@ -118,7 +162,9 @@ def recall(db, uid, question):
             continue
         if not topics.issubset(phrase.split()):
             continue
-        if not topics and not (decision or plan or wants_repeat or words & {"memory", "memories", "remember"}):
+        if not topics and not (
+            decision or plan or wants_repeat or words & {"memory", "memories", "remember"}
+        ):
             continue
         matches.append(item)
         if len(matches) == 5:

@@ -1,5 +1,7 @@
 from uuid import UUID
+
 import pytest
+
 from app.database import SessionLocal
 from app.models import User
 from app.services.access import passwords
@@ -18,4 +20,4 @@ def test_login_logout_and_hash(client, account):
     assert client.post("/api/logout", headers=headers).status_code == 204
     assert client.post("/api/logout", headers=headers).status_code == 401
     assert client.post("/api/logout").status_code == 401
-    assert client.post("/api/logout", headers={"Authorization":"Bearer wrong"}).status_code == 401
+    assert client.post("/api/logout", headers={"Authorization": "Bearer wrong"}).status_code == 401

@@ -1,4 +1,5 @@
 """Allow multiple audit entries per owner without adding any new content."""
+
 from alembic import op
 
 revision = "c5a109ec43bb"
