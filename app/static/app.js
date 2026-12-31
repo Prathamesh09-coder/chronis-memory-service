@@ -85,6 +85,7 @@ function choose(tab) {
 $("loginTab").onclick = () => choose("login");
 $("signupTab").onclick = () => choose("signup");
 function page(id) {
+  $("toast").hidden=true;
   for (const button of document.querySelectorAll("nav button")) {
     const active = button.dataset.page === id;
     $(button.dataset.page).hidden = !active;

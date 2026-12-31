@@ -123,3 +123,5 @@ dialog::backdrop{background:#18163962;backdrop-filter:blur(4px)}
   .timeline{min-height:0}
   .reading{margin-top:10px}
 }
+#power[aria-busy=true]{font-size:0}
+#power[aria-busy=true]::before{content:"…";font-size:17px;line-height:20px}
