@@ -6,9 +6,17 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from app.database import SessionLocal
 from app.models import User
-from app.routers import accounts, devices
+from app.routers import accounts, devices, controls
+from contextlib import asynccontextmanager
 
-app = FastAPI(title="Chronis", version="1.0")
+@asynccontextmanager
+async def lifespan(app):
+    controls.resume_pending()
+    yield
+
+
+app = FastAPI(title="Chronis", version="1.0", lifespan=lifespan)
+app.include_router(controls.router, prefix="/api")
 app.include_router(accounts.router, prefix="/api")
 app.include_router(devices.router, prefix="/api")
 
