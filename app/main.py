@@ -1,3 +1,6 @@
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
+from pathlib import Path
 from fastapi.exceptions import RequestValidationError
 from fastapi import FastAPI
 from fastapi.responses import JSONResponse
@@ -49,9 +52,6 @@ async def invalid_request(request, exc):
                         status_code=422)
 
 
-from pathlib import Path
-from fastapi.staticfiles import StaticFiles
-from fastapi.responses import FileResponse
 
 static = Path(__file__).parent / "static"
 app.mount("/assets", StaticFiles(directory=static), name="assets")

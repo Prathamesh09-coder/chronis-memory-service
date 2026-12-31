@@ -110,13 +110,8 @@ def erase(uid: UUID = Depends(owner), db: Session = Depends(get_db)):
     lock_owner(db,uid)
     if not db.get(User,uid):
         raise HTTPException(409,"Already erased.")
-    entry=Audit(user_id=uid, erased_at=db.scalar(select(func.clock_timestamp())), counts=counts_for(db,uid))
-    db.add(entry)
+    counts=counts_for(db,uid)
     db.execute(delete(User).where(User.id==uid))
-    db.flush()
-    try:
-        audit.witness(entry)
-    except OSError:
-        raise HTTPException(503, "Audit storage unavailable. Retry erasure.") from None
+    entry=audit.record(db,uid,counts)
     db.commit()
     return {"user_id":entry.user_id, "erased_at":entry.erased_at, "counts":entry.counts}

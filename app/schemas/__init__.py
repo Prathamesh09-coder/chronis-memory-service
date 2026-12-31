@@ -8,7 +8,7 @@ class Input(BaseModel):
     @field_validator("*", mode="before")
     @classmethod
     def safe_strings(cls, value):
-        if isinstance(value, str) and ("\x00" in value or not value.strip()):
+        if isinstance(value, str) and ("\x00" in value or not value.strip() or any(0xD800<=ord(ch)<=0xDFFF for ch in value)):
             raise ValueError("Missing text or unsupported character")
         return value
 
@@ -20,7 +20,10 @@ class Account(Input):
     @field_validator("email")
     @classmethod
     def canonical(cls, value):
-        return value.lower()
+        normalized=value.lower()
+        if len(normalized)>254:
+            raise ValueError("Email address is too long")
+        return normalized
 
 
 class Registration(Input):

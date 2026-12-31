@@ -83,7 +83,7 @@ class Export(Base):
 class Audit(Base):
     __tablename__ = "erase_audit"
     user_id: Mapped[UUID] = mapped_column(primary_key=True)
-    erased_at: Mapped[datetime]
+    erased_at: Mapped[datetime] = mapped_column(primary_key=True)
     counts: Mapped[dict] = mapped_column(JSONB)
 
 

@@ -55,7 +55,7 @@ def test_erase_and_integrity(client, paired, capture, account):
     assert client.post(path+"/events",headers=h,json=batch).status_code==401
     assert client.post(path+"/switch",headers=h,json={"is_on":True,"report_id":uid}).status_code==401
     with SessionLocal() as db:
-        entry=db.get(Audit,UUID(uid))
+        entry=db.scalar(select(Audit).where(Audit.user_id==UUID(uid)))
         assert set(Audit.__table__.columns.keys())=={"user_id","erased_at","counts"}
         assert entry.counts["events"]==entry.counts["devices"]==entry.counts["memories"]==1
         assert all(type(n) is int for n in entry.counts.values())
@@ -108,3 +108,17 @@ def test_erase_refuses_overlapping_ingest(client,paired,capture,monkeypatch,paus
         assert result.json()["counts"]["events"]==0
     with SessionLocal() as db:
         assert db.scalar(select(Event).where(Event.device_id==UUID(path.rsplit("/",1)[1]))) is None
+
+
+def test_one_receipt_per_erasure(client, paired, account, capture):
+    _,auth,uid=account()
+    path,h=paired(auth)
+    client.post(path+"/events",headers=h,json={"events":[capture(),capture("next",seq=2)]}).raise_for_status()
+    for event in client.get("/api/events",headers=h).json():
+        client.delete("/api/events/"+event["id"],headers=h).raise_for_status()
+    client.delete("/api/account",headers=h).raise_for_status()
+    with SessionLocal() as db:
+        rows=db.scalars(select(Audit).where(Audit.user_id==UUID(uid)).order_by(Audit.erased_at)).all()
+        assert [e.counts["events"] for e in rows]==[1,1,0]
+        assert rows[-1].counts["removed_sources"]==2
+        assert audit.verify(db)

@@ -11,8 +11,9 @@ from sqlalchemy.orm import Session
 from app.database import get_db
 from app.models import Device, Event, Report, Removed
 from app.schemas import Batch, Question, Registration, Switch
-from app.services.access import digest, finish, guarded, paired
-from app.services.memories import events_for, local_time, rebuild, recall
+from app.services import audit
+from app.services.access import available, digest, finish, guarded, paired
+from app.services.memories import events_for, local_time, memories, rebuild, recall
 
 router = APIRouter()
 
@@ -124,6 +125,10 @@ def remove_event(event_pk: UUID, uid: UUID = Depends(guarded), db: Session = Dep
         raise HTTPException(404, "Event unavailable.")
     device = db.get(Device, event.device_id)
     db.add(Removed(device_id=device.id, fingerprint=fingerprint(device, event.event_id)))
+    old_memories={m["memory_id"] for m in memories(db,uid)}
     db.delete(event)
     rebuild(db, uid)
-    finish(db, uid)
+    remaining={m["memory_id"] for m in memories(db,uid)}
+    available(db,uid,final=True)
+    audit.record(db,uid,{"events":1,"memories":len(old_memories-remaining)})
+    db.commit()

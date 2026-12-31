@@ -107,7 +107,10 @@ def recall(db, uid, question):
     matches = []
     for item in memories(db, uid):
         phrase = normalized(item["sources"][0]["quote"])
-        if (item["kind"] == "repeat") != wants_repeat and (wants_repeat or phrase.startswith(("i decided ", "i will "))):
+        if wants_repeat and item["kind"] != "repeat":
+            continue
+        # An explicit statement can also qualify by repetition. Cite it only once.
+        if not wants_repeat and item["kind"]=="repeat" and phrase.startswith(("i decided ", "i will ")):
             continue
         if decision and not phrase.startswith("i decided "):
             continue

@@ -5,7 +5,8 @@ import json
 import os
 from pathlib import Path
 
-from sqlalchemy import select
+from fastapi import HTTPException
+from sqlalchemy import select,func
 from app.models import Audit
 
 
@@ -36,3 +37,14 @@ def verify(db):
     expected = Counter(path.read_bytes().splitlines()) if path.exists() else Counter()
     actual = Counter(fingerprint(row).encode("ascii") for row in db.scalars(select(Audit)))
     return actual == expected
+
+
+def record(db,uid,counts):
+    entry=Audit(user_id=uid,erased_at=db.scalar(select(func.clock_timestamp())),counts=counts)
+    db.add(entry)
+    db.flush()
+    try:
+        witness(entry)
+    except OSError:
+        raise HTTPException(503,"Audit storage unavailable. Retry erasure.") from None
+    return entry
