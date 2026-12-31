@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Chronis · Personal memory</title>
+  <link rel="icon" href="/assets/mark.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/assets/app.css">
+  <script src="/assets/app.js" defer></script>
+</head>
+<body>
+<main id="auth">
+  <section class="brand-panel">
+    <div class="logo"><img src="/assets/mark.svg" alt=""> Chronis</div>
+    <div class="slogan"><p class="eyebrow">Personal memory</p><h1>Your days,<br>in your words<span>.</span></h1></div>
+    <canvas id="orb" aria-hidden="true"></canvas>
+    <div class="brand-foot"><span class="dot"></span> Capture on your terms</div>
+  </section>
+  <section class="entry">
+    <form id="access">
+      <p class="eyebrow">Your workspace</p>
+      <h2 id="accessTitle">Welcome back</h2>
+      <div class="segmented">
+        <button type="button" id="loginTab" aria-pressed="true">Sign in</button>
+        <button type="button" id="signupTab" aria-pressed="false">Create account</button>
+      </div>
+      <label>Email address<input type="email" required autocomplete="email" id="email" placeholder="you@example.com" maxlength="254"></label>
+      <label>Password<input id="password" required type="password" autocomplete="current-password" minlength="8" maxlength="256" placeholder="At least 8 characters"></label>
+      <button id="enter" class="primary">Sign in <span>→</span></button>
+      <small>Access stays in this tab. Refreshing signs you out.</small>
+    </form>
+  </section>
+</main>
+<div id="workspace" hidden>
+  <header><div class="bar">
+    <div class="logo"><img src="/assets/mark.svg" alt=""> Chronis</div>
+    <nav aria-label="Workspace">
+      <button data-page="capture" aria-current="page">Capture</button>
+      <button data-page="recall">Recall</button>
+      <button data-page="privacy">Data controls</button>
+    </nav>
+    <div class="user"><span id="avatar"></span><button id="logout">Sign out</button></div>
+  </div></header>
+  <main class="content">
+    <section id="capture">
+      <div class="heading"><div><p class="eyebrow" id="day"></p><h1>Capture</h1></div><button class="secondary" id="addDevice">＋ Register device</button></div>
+      <div class="grid">
+        <div class="stack">
+          <div class="panel device">
+            <div class="line"><div><p class="eyebrow">Active device</p>
+              <select aria-label="Active device" id="deviceList"></select></div>
+              <button id="power" role="switch" aria-checked="false" aria-label="Capture switch"><span></span></button>
+            </div>
+            <canvas id="wave" aria-hidden="true"></canvas>
+            <div class="line"><span id="switchState"></span><button class="subtle" id="history">Switch history</button></div>
+          </div>
+          <form id="pairForm" class="panel" hidden>
+            <label>Device secret<input id="secret" type="password" autocomplete="off" required></label>
+            <button class="secondary">Use secret</button>
+          </form>
+          <form id="compose" class="panel">
+            <div class="line"><h2>New event</h2><small id="bytes">0 / 4096 bytes</small></div>
+            <textarea required id="transcript" rows="4" placeholder="I decided to take the morning train."></textarea>
+            <details><summary>Capture time and event ID</summary>
+              <label>Local capture time<input type="datetime-local" step="0.001" id="captured"></label>
+              <label>Event ID<input id="eventId" maxlength="128" placeholder="Generated automatically"></label>
+            </details>
+            <div id="queued"></div>
+            <div class="line actions"><button type="button" id="queue" class="secondary">＋ Add to batch</button><button class="primary" id="send">Send event →</button></div>
+          </form>
+        </div>
+        <section class="panel timeline">
+          <div class="line"><h2>Event history</h2><button id="refresh" class="text" aria-label="Refresh history">Refresh</button></div>
+          <div id="eventRows"></div>
+        </section>
+      </div>
+    </section>
+    <section id="recall" hidden>
+      <div class="reading">
+        <p class="eyebrow">Recall</p><h1>What do you remember?</h1>
+        <form id="ask" class="search panel"><input id="question" aria-label="Your question" placeholder="Ask about a decision, plan or repeated phrase…" maxlength="500" required><button class="primary">Ask →</button></form>
+        <div id="suggestions"><button>What did I decide?</button><button>What will I do?</button><button>What did I repeat?</button></div>
+        <div id="answer" aria-live="polite"></div>
+      </div>
+    </section>
+    <section id="privacy" hidden>
+      <div class="reading">
+        <p class="eyebrow">Your account</p><h1>Data controls</h1>
+        <div class="panel"><h2>Export a copy</h2><p>Download your account details, device history, events, memories and sources as a JSON file. New captures won’t change this snapshot.</p>
+          <button class="primary" id="startExport">Start export ↓</button>
+          <div id="job" hidden><p id="jobStatus" aria-live="polite"></p>
+            <button class="secondary" id="checkJob">Check status</button>
+            <button class="primary" id="download" hidden>Download JSON</button>
+          </div>
+        </div>
+        <div class="panel danger-zone"><h2>Erase this account</h2>
+          <p>Remove your account, devices, memories, events and stored exports. A receipt keeps only your user ID, the time and record counts. Files you already downloaded stay on your computer.</p>
+          <button id="erase" class="danger">Erase my data</button>
+        </div>
+      </div>
+    </section>
+  </main>
+</div>
+<dialog id="modal" aria-labelledby="modalTitle">
+  <div class="line"><h2 id="modalTitle"></h2><button id="close" aria-label="Close">×</button></div>
+  <div id="modalBody"></div><p id="modalError" role="alert"></p>
+</dialog>
+<div id="toast" hidden role="status"></div>
+</body></html>

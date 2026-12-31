@@ -47,3 +47,18 @@ async def invalid_request(request, exc):
     # Even an unknown field name can be private. Never return the input or location.
     return JSONResponse({"detail": "Invalid request. Check fields, lengths and timestamps with offsets."},
                         status_code=422)
+
+
+from pathlib import Path
+from fastapi.staticfiles import StaticFiles
+from fastapi.responses import FileResponse
+
+static = Path(__file__).parent / "static"
+app.mount("/assets", StaticFiles(directory=static), name="assets")
+
+
+@app.get("/", include_in_schema=False)
+def index():
+    return FileResponse(static / "index.html", headers={
+        "Content-Security-Policy": "default-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
+    })
