@@ -85,3 +85,9 @@ class Audit(Base):
     user_id: Mapped[UUID] = mapped_column(primary_key=True)
     erased_at: Mapped[datetime]
     counts: Mapped[dict] = mapped_column(JSONB)
+
+
+class Removed(Base):
+    __tablename__ = "removed_sources"
+    device_id: Mapped[UUID] = mapped_column(ForeignKey("devices.id", ondelete="CASCADE"), primary_key=True)
+    fingerprint: Mapped[bytes] = mapped_column(primary_key=True)

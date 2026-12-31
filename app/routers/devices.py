@@ -1,4 +1,5 @@
 import secrets
+import hmac
 from datetime import timedelta
 from uuid import UUID, uuid4
 
@@ -8,7 +9,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from app.database import get_db
-from app.models import Device, Event, Report
+from app.models import Device, Event, Report, Removed
 from app.schemas import Batch, Question, Registration, Switch
 from app.services.access import digest, finish, guarded, paired
 from app.services.memories import events_for, local_time, rebuild, recall
@@ -66,6 +67,10 @@ def switch(body: Switch, device: Device = Depends(paired), db: Session = Depends
     return result
 
 
+def fingerprint(device, event_id):
+    return hmac.digest(device.secret_digest, event_id.encode(), "sha256")
+
+
 def store_batch(db, device, batch):
     history = reports(db, device)
     if not history or not history[0].is_on:
@@ -73,6 +78,8 @@ def store_batch(db, device, batch):
     now = db.scalar(select(func.clock_timestamp()))
     inserted = 0
     for item in batch.events:
+        if db.get(Removed, (device.id, fingerprint(device, item.event_id))):
+            raise HTTPException(409, "This event ID was removed. Batch cancelled.")
         if len(item.text.encode("utf-8")) > 4096:
             raise HTTPException(413, "Transcript exceeds the 4096 UTF-8 byte limit.")
         state = next((r for r in history if r.reported_at <= item.captured_at), None)
@@ -115,6 +122,8 @@ def remove_event(event_pk: UUID, uid: UUID = Depends(guarded), db: Session = Dep
     event = db.scalar(events_for(uid).where(Event.id == event_pk))
     if not event:
         raise HTTPException(404, "Event unavailable.")
+    device = db.get(Device, event.device_id)
+    db.add(Removed(device_id=device.id, fingerprint=fingerprint(device, event.event_id)))
     db.delete(event)
     rebuild(db, uid)
     finish(db, uid)
