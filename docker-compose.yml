@@ -1,0 +1,48 @@
+x-local-env: &local-env
+  POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-chronis-local-demo-only}
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      <<: *local-env
+      POSTGRES_USER: chronis
+      POSTGRES_DB: chronis
+    command: ["postgres", "-c", "log_min_error_statement=panic", "-c", "log_parameter_max_length_on_error=0", "-c", "log_statement=none"]
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "chronis", "-d", "chronis"]
+      interval: 2s
+      timeout: 4s
+      retries: 30
+  api:
+    build:
+      context: .
+      target: app
+    environment:
+      <<: *local-env
+      AUDIT_FILE: /audit/receipts
+    volumes:
+      - receipts:/audit
+    ports:
+      - "127.0.0.1:${CHRONIS_PORT:-8000}:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/health',timeout=3)"]
+      interval: 5s
+      timeout: 4s
+      retries: 20
+  review:
+    profiles: [checks]
+    build:
+      context: .
+      target: tests
+    environment: *local-env
+    depends_on:
+      db:
+        condition: service_healthy
+volumes:
+  pgdata:
+  receipts:
