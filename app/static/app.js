@@ -6,7 +6,8 @@ function el(tag, text, cls) {
   if (cls) node.className = cls;
   return node;
 }
-let token, mode = "login", devices = [], queue = [], job, timer, sequence = 0, retryBatch;
+let token, mode = "login", devices = [], queue = [], job, timer, sequence = 0, retryBatch, lastCopyMessage = "";
+const copyTimers = new WeakMap();
 const keys = new Map();
 const selected = () => devices.find(d => d.id === $("deviceList").value);
 const dateText = date => new Date(date).toLocaleString(undefined, {dateStyle:"medium", timeStyle:"medium"});
@@ -32,7 +33,10 @@ async function request(path, method="GET", data, secret, download=false) {
   }
   if (!res.ok) {
     const problem = await res.json().catch(() => ({}));
-    if (res.status === 401 && token) reset();
+    if (res.status === 401 && token) {
+      location.replace("/?expired=1");
+      return new Promise(() => {});
+    }
     throw Error(problem.detail || "This action could not be completed.");
   }
   if (res.status === 204) return;
@@ -165,6 +169,48 @@ async function postDevice(d, action, body) {
     throw err;
   }
 }
+function legacyCopy(text) {
+  const previousFocus = document.activeElement;
+  const field = el("textarea");
+  field.value = text;
+  field.setAttribute("readonly", "");
+  field.style.cssText = "position:fixed;inset-block-start:0;opacity:0";
+  document.body.append(field);
+  field.select();
+  try {
+    return document.execCommand("copy");
+  } finally {
+    field.remove();
+    previousFocus?.focus({preventScroll: true});
+  }
+}
+function reportCopy(button, tip, ok) {
+  clearTimeout(copyTimers.get(button));
+  button.removeAttribute("data-copied");
+  button.removeAttribute("data-failed");
+  let message = ok ? "Copied" : "Copy failed";
+  if (message === lastCopyMessage) message += "\u00A0";
+  lastCopyMessage = message;
+  tip.textContent = "";
+  void button.offsetWidth;
+  button.setAttribute(ok ? "data-copied" : "data-failed", "");
+  requestAnimationFrame(() => { tip.textContent = message; });
+  copyTimers.set(button, setTimeout(() => {
+    button.removeAttribute("data-copied");
+    button.removeAttribute("data-failed");
+    tip.textContent = "";
+  }, 2000));
+}
+async function copyField(button, tip, field) {
+  const text = field.value;
+  if (!text) return;
+  try {
+    await navigator.clipboard.writeText(text);
+    reportCopy(button, tip, true);
+  } catch {
+    reportCopy(button, tip, legacyCopy(text));
+  }
+}
 $("addDevice").onclick = () => {
   const form = el("form"), label = el("label","Device name"), name = el("input");
   name.required = true;
@@ -185,14 +231,24 @@ $("addDevice").onclick = () => {
       renderQueue();
       switchList(d.id);
       const field = el("input");
+      field.id = "deviceSecretField";
       field.readOnly = true;
       field.value = keys.get(d.id);
       field.setAttribute("aria-label","Device secret");
       field.onclick = () => field.select();
+      const copyBtn = el("button","Copy secret","secondary copy-button");
+      copyBtn.type = "button";
+      copyBtn.setAttribute("aria-label","Copy secret for "+d.name);
+      const copyTip = el("span",null,"copy-tip");
+      copyTip.setAttribute("role","status");
+      copyBtn.onclick = () => copyField(copyBtn,copyTip,field);
+      const copyRow = el("div",null,"copy-row");
       const done = el("button","Done","primary");
+      done.type = "button";
       done.onclick = () => $("modal").close();
+      copyRow.append(copyBtn,copyTip,done);
       dialog("Device registered",el("p","Save this secret privately. You’ll need it again after signing out. It is only shown once."),field,
-        el("p","Capture starts off. Turn it on when you’re ready."),done);
+        el("p","Capture starts off. Turn it on when you’re ready."),copyRow);
     });
   };
   dialog("Register device",form);
@@ -208,32 +264,39 @@ click("power",async () => {
 $("history").onclick = () => dialog("Switch history",...selected().history.map(
   row => el("p",(row.is_on?"On":"Off")+" · "+dateText(row.reported_at))));
 async function refresh() {
-  const [all,events] = await Promise.all([request("/devices"),request("/events")]);
-  const old = $("deviceList").value;
-  devices = all;
-  switchList(old);
   const rows = $("eventRows");
-  rows.replaceChildren();
-  if (!events.length) {
-    const empty=el("div",null,"empty"), logo=el("img");
-    logo.src="/assets/mark.svg";
-    logo.alt="";
-    empty.append(logo,el("h3","No events yet"),el("p","Your first capture will appear here, ordered by the time it happened."));
-    rows.append(empty);
-  }
-  for (const event of events.reverse()) {
-    const row = el("article",null,"event"), info=el("div"), line=el("div",null,"line");
-    const del=el("button","Remove");
-    del.onclick = () => confirmAction("Remove event?","Dependent memories will be recalculated. Existing exports remain snapshots.","Remove event",async ()=>{
-      await request("/events/"+event.id,"DELETE");
-      $("answer").replaceChildren();
-      await refresh();
-    });
-    const device = devices.find(d=>d.id===event.device_id);
-    line.append(el("small",dateText(event.captured_at)),del);
-    info.append(line,el("p",event.text),el("small",(device?.name || "Device")+" · "+event.event_id));
-    row.append(info);
-    rows.append(row);
+  rows.setAttribute("aria-busy","true");
+  try {
+    const [all,events] = await Promise.all([request("/devices"),request("/events")]);
+    const old = $("deviceList").value;
+    devices = all;
+    switchList(old);
+    rows.replaceChildren();
+    if (!events.length) {
+      const empty=el("div",null,"empty"), logo=el("img");
+      logo.src="/assets/mark.svg";
+      logo.alt="";
+      empty.append(logo,el("h3","No events yet"),el("p","Your first capture will appear here, ordered by the time it happened."));
+      rows.append(empty);
+    }
+    for (const event of events.reverse()) {
+      const row = el("article",null,"event"), info=el("div"), line=el("div",null,"line");
+      const del=el("button","Remove");
+      del.type="button";
+      del.setAttribute("aria-label","Remove event "+event.event_id);
+      del.onclick = () => confirmAction("Remove event?","Dependent memories will be recalculated. Existing exports remain snapshots.","Remove event",async ()=>{
+        await request("/events/"+event.id,"DELETE");
+        $("answer").replaceChildren();
+        await refresh();
+      });
+      const device = devices.find(d=>d.id===event.device_id);
+      line.append(el("small",dateText(event.captured_at)),del);
+      info.append(line,el("p",event.text),el("small",(device?.name || "Device")+" · "+event.event_id));
+      row.append(info);
+      rows.append(row);
+    }
+  } finally {
+    rows.removeAttribute("aria-busy");
   }
 }
 click("refresh",refresh);
@@ -241,6 +304,7 @@ function draft() {
   const text=$("transcript").value;
   if (!text.trim()) throw Error("Write a transcript first.");
   const date=$("captured").value ? new Date($("captured").value) : new Date();
+  if (Number.isNaN(date.getTime())) throw Error("Enter a valid capture date and time.");
   const offset = -date.getTimezoneOffset();
   const local = new Date(date.getTime()+offset*60000).toISOString().slice(0,-1);
   const pad = n => String(Math.floor(n)).padStart(2,"0");
@@ -250,6 +314,8 @@ function draft() {
 function clearDraft() {
   $("compose").reset();
   $("bytes").textContent = "0 / 4096 bytes";
+  $("bytes").classList.remove("over-limit");
+  $("transcript").removeAttribute("aria-invalid");
 }
 function renderQueue() {
   $("queued").replaceChildren();
@@ -265,7 +331,11 @@ function renderQueue() {
 }
 $("compose").oninput = () => {
   retryBatch=null;
-  $("bytes").textContent = new TextEncoder().encode($("transcript").value).length+" / 4096 bytes";
+  const count = new TextEncoder().encode($("transcript").value).length;
+  $("bytes").textContent = count+" / 4096 bytes";
+  $("bytes").classList.toggle("over-limit", count > 4096);
+  if (count > 4096) $("transcript").setAttribute("aria-invalid","true");
+  else $("transcript").removeAttribute("aria-invalid");
 };
 click("queue",async () => {
   current();
@@ -302,7 +372,11 @@ $("ask").onsubmit = e => {
       card.append(el("small",memory.kind.toUpperCase()+" · Memory "+short(memory.memory_id)));
       for (const source of memory.sources) {
         const quote=el("blockquote");
-        quote.append(el("p",source.quote),el("small",source.captured_at+" · Event "+source.event_id+" · Device "+short(source.device_id)));
+        quote.append(el("p",source.quote));
+        if (source.resolved && source.resolved !== source.quote) {
+          quote.append(el("p","Resolved: "+source.resolved,"resolved"));
+        }
+        quote.append(el("small",source.captured_at+" · Event "+source.event_id+" · Device "+short(source.device_id)));
         card.append(quote);
       }
       panel.append(card);
@@ -377,3 +451,7 @@ function drawBrand() {
 }
 window.addEventListener("resize",()=>{drawBrand();drawWave(selected()?.is_on);});
 drawBrand();
+if (new URLSearchParams(location.search).get("expired") === "1") {
+  history.replaceState(null,"","/");
+  notify("Session expired. Sign in again.",true);
+}

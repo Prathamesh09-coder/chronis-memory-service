@@ -69,7 +69,7 @@
           </form>
         </div>
         <section class="panel timeline">
-          <div class="line"><h2>Event history</h2><button id="refresh" class="text" aria-label="Refresh history">Refresh</button></div>
+          <div class="line"><div><h2>Event history</h2><small>Newest capture first</small></div><button id="refresh" class="text" aria-label="Refresh history">Refresh</button></div>
           <div id="eventRows"></div>
         </section>
       </div>
@@ -78,7 +78,7 @@
       <div class="reading">
         <p class="eyebrow">Recall</p><h1>What do you remember?</h1>
         <form id="ask" class="search panel"><input id="question" aria-label="Your question" placeholder="Ask about a decision, plan or repeated phrase…" maxlength="500" required><button class="primary">Ask →</button></form>
-        <div id="suggestions"><button>What did I decide?</button><button>What will I do?</button><button>What did I repeat?</button></div>
+        <div id="suggestions"><button type="button">What did I decide?</button><button type="button">What will I do?</button><button type="button">What did I repeat?</button></div>
         <div id="answer" aria-live="polite"></div>
       </div>
     </section>

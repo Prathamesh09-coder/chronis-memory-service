@@ -125,3 +125,14 @@ dialog::backdrop{background:#18163962;backdrop-filter:blur(4px)}
 }
 #power[aria-busy=true]{font-size:0}
 #power[aria-busy=true]::before{content:"…";font-size:17px;line-height:20px}
+.over-limit{color:#ae382c;font-weight:600}
+.resolved{color:#4d45b8;font-size:13px;margin:4px 0 6px}
+.copy-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:16px}
+.copy-row .primary{margin-inline-start:auto}
+.copy-button{min-inline-size:24px;min-block-size:24px}
+.copy-button[data-copied]{border-color:#2a8c67;color:#1d6b4e}
+.copy-button[data-failed]{border-color:#ae382c;color:#ae382c}
+.copy-tip{font-size:13px;color:var(--muted);opacity:0;transition:opacity .15s}
+.copy-button[data-copied]+.copy-tip,.copy-button[data-failed]+.copy-tip{opacity:1}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+@media(pointer:coarse){.event button,#suggestions button,.subtle{min-block-size:36px}}
