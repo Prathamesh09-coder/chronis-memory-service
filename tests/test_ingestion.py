@@ -93,3 +93,16 @@ def test_size_dates_and_private_fields(client, paired, capture, caplog):
         assert "secret-transcript" not in r.text+caplog.text
     assert send(capture("3","null\0character")).status_code==422
     assert len(client.get("/api/events",headers=h).json())==1
+
+
+def test_replay_cannot_restore_erased_source(client, paired, capture):
+    path, h = paired()
+    original = {"events": [capture("removed", "I decided to withdraw.")]}
+    client.post(path + "/events", headers=h, json=original).raise_for_status()
+    pk = client.get("/api/events", headers=h).json()[0]["id"]
+    client.delete("/api/events/" + pk, headers=h).raise_for_status()
+    replay = client.post(path + "/events", headers=h, json=original)
+    assert replay.status_code == 409
+    assert client.get("/api/events", headers=h).json() == []
+    assert not client.post("/api/recall", headers=h,
+                           json={"question":"What did I decide?"}).json()["citations"]
