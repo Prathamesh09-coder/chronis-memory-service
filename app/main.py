@@ -6,10 +6,11 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from app.database import SessionLocal
 from app.models import User
-from app.routers import accounts
+from app.routers import accounts, devices
 
 app = FastAPI(title="Chronis", version="1.0")
 app.include_router(accounts.router, prefix="/api")
+app.include_router(devices.router, prefix="/api")
 
 
 @app.middleware("http")
