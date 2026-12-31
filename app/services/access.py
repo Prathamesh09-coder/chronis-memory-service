@@ -39,7 +39,7 @@ def owner(
         db.info["login"] = digest(auth.credentials)
         uid = db.scalar(
             select(Login.user_id).where(
-                Login.digest == db.info["login"], Login.expires_at > func.now()
+                Login.digest == db.info["login"], Login.expires_at > func.clock_timestamp()
             )
         )
         if uid:

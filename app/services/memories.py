@@ -132,21 +132,26 @@ def memories(db, uid):
 
 STOP = set(
     "a an the to of for what where which when why who how did do does have has i my me "
-    "about tell say said please was is are on in at that with any and ever you can remember "
-    "memory memories recall decided decide will plan plans planned repeated repeat often".split()
+    "about tell say said make made please was is are on in at that with any and ever you can "
+    "remember memory memories recall decided decide will plan plans planned repeated repeat "
+    "often".split()
 )
+ISO_DATE = re.compile(r"\b\d{4}-\d{2}-\d{2}\b")
 
 
 def recall(db, uid, question):
     words = set(normalized(question).split())
     topics = words - STOP
+    dates = set(ISO_DATE.findall(question))
     wants_repeat = bool(words & {"repeated", "repeat", "often"})
     decision = bool(words & {"decide", "decided", "decision", "decisions"})
     plan = bool(words & {"will", "plan", "plans", "planned"})
     topics -= {"decision", "decisions"}
     matches = []
     for item in memories(db, uid):
-        phrase = normalized(item["sources"][0]["quote"])
+        quote = item["sources"][0]["quote"]
+        phrase = normalized(quote)
+        statement = item["statement"]
         if wants_repeat and item["kind"] != "repeat":
             continue
         # An explicit statement can also qualify by repetition. Cite it only once.
@@ -156,11 +161,15 @@ def recall(db, uid, question):
             and phrase.startswith(("i decided ", "i will "))
         ):
             continue
-        if decision and not phrase.startswith("i decided "):
+        if decision or plan:
+            matched_decision = decision and phrase.startswith("i decided ")
+            matched_plan = plan and phrase.startswith("i will ")
+            if not (matched_decision or matched_plan):
+                continue
+        if dates and not dates.issubset(ISO_DATE.findall(statement + " " + quote)):
             continue
-        if plan and not phrase.startswith("i will "):
-            continue
-        if not topics.issubset(phrase.split()):
+        searchable = set(phrase.split()) | set(normalized(statement).split())
+        if not topics.issubset(searchable):
             continue
         if not topics and not (
             decision or plan or wants_repeat or words & {"memory", "memories", "remember"}

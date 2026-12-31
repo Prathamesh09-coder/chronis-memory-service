@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 from app.database import get_db
 from app.models import Login, User
 from app.schemas import Account
-from app.services.access import finish, issue, owner, passwords
+from app.services.access import finish, issue, lock_owner, owner, passwords
 
 router = APIRouter()
 _dummy = passwords.hash(secrets.token_urlsafe(32))
@@ -36,8 +36,12 @@ def login(body: Account, db: Session = Depends(get_db)):
         passwords.verify(user.password_hash if user else _dummy, body.password.get_secret_value())
     except VerifyMismatchError:
         raise HTTPException(401, "Incorrect email or password.") from None
-    if not user or user.erasing:
-        raise HTTPException(401, "Account unavailable.")
+    if not user:
+        raise HTTPException(401, "Incorrect email or password.")
+    # Acquire the owner lock only after slow Argon2 verification finishes.
+    lock_owner(db, user.id)
+    if db.scalar(select(User.erasing).where(User.id == user.id)) is not False:
+        raise HTTPException(401, "Incorrect email or password.")
     result = issue(db, user)
     finish(db, user.id)
     return result
