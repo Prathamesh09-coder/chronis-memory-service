@@ -56,3 +56,35 @@ def account(client):
         data = response.json()
         return info, {"Authorization": "Bearer " + data["token"]}, data["user_id"]
     return register
+
+from datetime import datetime, timedelta, timezone
+from uuid import UUID
+from sqlalchemy import update
+from app.models import Device, Report
+
+
+@pytest.fixture
+def paired(client, account):
+    def make(headers=None, *, days=90):
+        if headers is None:
+            _, headers, _ = account()
+        device = client.post("/api/devices", headers=headers, json={"name":"Locket"}).json()
+        path = "/api/devices/" + device["id"]
+        headers = headers | {"X-Device-Secret":device["secret"]}
+        # Backdate registration and the initial off report only in this isolated fixture.
+        start = datetime.now(timezone.utc) - timedelta(days=days)
+        ident = UUID(device["id"])
+        with database.SessionLocal.begin() as db:
+            db.execute(update(Device).where(Device.id == ident).values(registered_at=start))
+            db.execute(update(Report).where(Report.device_id == ident).values(reported_at=start))
+            db.add(Report(device_id=ident, report_id=uuid4(), reported_at=start+timedelta(seconds=1), is_on=True))
+        return path, headers
+    return make
+
+
+@pytest.fixture
+def capture():
+    def make(event_id="sample", text="I will visit Pune.", days=1, seq=1):
+        when = datetime.now(timezone.utc)-timedelta(days=days)
+        return dict(event_id=event_id, text=text, captured_at=when.isoformat(), sequence=seq)
+    return make

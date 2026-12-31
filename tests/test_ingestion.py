@@ -1,0 +1,95 @@
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
+from uuid import uuid4
+from datetime import datetime, timezone
+
+import pytest
+
+pytestmark = pytest.mark.review
+
+
+def test_owner_and_pairing(client, paired, account, capture):
+    _, alice, _ = account()
+    _, bob, _ = account()
+    path, paired_headers = paired(alice)
+    assert client.get("/api/devices", headers=bob).json() == []
+    assert client.get("/api/devices", headers=alice).json()[0]["is_on"]
+    for wrong in (bob, paired_headers | bob, alice):
+        assert client.post(path+"/events", headers=wrong, json={"events":[capture()]}).status_code == 404
+        assert client.post(path+"/switch", headers=wrong, json={"report_id":str(uuid4()),"is_on":False}).status_code == 404
+    assert client.post("/api/devices", headers=bob, json={"name":"x", "user_id":str(uuid4())}).status_code == 422
+    assert not client.get("/api/events", headers=alice).json()
+
+
+def test_switch_history_and_replay(client, account, capture):
+    _, h, _ = account()
+    d = client.post("/api/devices", headers=h, json={"name":"Lab"}).json()
+    path = "/api/devices/" + d["id"]
+    h["X-Device-Secret"] = d["secret"]
+    assert not d["is_on"]
+    def send(item):
+        return client.post(path+"/events", headers=h, json={"events":[item]})
+    def report(state):
+        return client.post(path+"/switch", headers=h, json=state).json()
+    on = {"is_on":True, "report_id":str(uuid4())}
+    report(on)
+    eligible = capture(days=0)
+    report({"is_on":False, "report_id":str(uuid4())})
+    forbidden = capture("off", days=0)
+    assert not report(on)["is_on"]
+    assert send(eligible).status_code == 409
+    report(dict(on,report_id=str(uuid4())))
+    assert send(forbidden).status_code == 409
+    assert send(eligible).json()["inserted"] == 1
+    assert send(eligible).json()["duplicates"] == 1
+    assert len(client.get("/api/events", headers=h).json()) == 1
+
+
+def test_scope_late_and_conflict(client, paired, capture):
+    path, h = paired()
+    other, h2 = paired(h)
+    item = capture()
+    for endpoint, auth in [(path,h),(other,h2)]:
+        assert client.post(endpoint+"/events",headers=auth,json={"events":[item,item]}).json()=={"inserted":1,"duplicates":1}
+    late = capture("late",days=20,seq=99)
+    changed = dict(item,text="different")
+    assert client.post(path+"/events",headers=h,json={"events":[late,changed]}).status_code==409
+    assert len(client.get("/api/events", headers=h).json()) == 2
+    assert client.post(path+"/events",headers=h,json={"events":[late]}).status_code==200
+    assert [e["event_id"] for e in client.get("/api/events",headers=h).json()]==["late","sample","sample"]
+
+
+def test_simultaneous_batches(client, paired, capture, monkeypatch):
+    from app.services import access
+    path, h = paired()
+    batch = [capture(str(i)) for i in range(5)]
+    ready = Barrier(2, timeout=8)
+    original = access.lock_owner
+    def synchronized(db, uid):
+        ready.wait()
+        original(db, uid)
+    with monkeypatch.context() as m:
+        m.setattr(access, "lock_owner", synchronized)
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            def send(_):
+                return client.post(path+"/events",headers=h,json={"events":batch}).json()["inserted"]
+            assert sorted(pool.map(send, [1,2])) == [0,5]
+    assert len(client.get("/api/events",headers=h).json())==5
+
+
+def test_size_dates_and_private_fields(client, paired, capture, caplog):
+    path,h = paired()
+    def send(item):
+        return client.post(path+"/events",headers=h,json={"events":[item]})
+    assert send(capture(text="🙂"*1024)).status_code == 200
+    assert send(capture("2","🙂"*1024+"a")).status_code == 413
+    for field in ("text","captured_at","event_id","sequence"):
+        item=capture()
+        del item[field]
+        assert send(item).status_code==422
+    for value in ("invalid", "2026-02-30T00:00:00Z", "2026-01-01T00:00:00"):
+        r=send(dict(capture(text="secret-transcript"),captured_at=value))
+        assert r.status_code == 422
+        assert "secret-transcript" not in r.text+caplog.text
+    assert send(capture("3","null\0character")).status_code==422
+    assert len(client.get("/api/events",headers=h).json())==1
