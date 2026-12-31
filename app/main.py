@@ -1,3 +1,4 @@
+from fastapi.exceptions import RequestValidationError
 from fastapi import FastAPI
 from fastapi.responses import JSONResponse
 from sqlalchemy import select
@@ -30,3 +31,10 @@ def health():
     with SessionLocal() as db:
         db.execute(select(User.id).limit(1))
     return {"status": "ok"}
+
+
+@app.exception_handler(RequestValidationError)
+async def invalid_request(request, exc):
+    # Even an unknown field name can be private. Never return the input or location.
+    return JSONResponse({"detail": "Invalid request. Check fields, lengths and timestamps with offsets."},
+                        status_code=422)
